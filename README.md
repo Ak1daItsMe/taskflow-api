@@ -263,7 +263,14 @@ LOG_LEVEL=DEBUG docker compose up --build
 | `feature/<login>-<тема>` | одна задача: создаётся от `develop`, вливается в `develop` через Pull Request |
 | `release/<версия>` | подготовка релиза из `develop` для `main` с тегом версии |
 
-Напрямую в `main` и `develop` не пушат: изменения попадают туда только через Pull Request.
+Напрямую в `main` и `develop` не пушат: изменения попадают туда только через Pull Request, а слияние возможно только при зелёном CI.
+
+Версии:
+
+- `v1.0.0` — TaskFlow API: пять таблиц, CRUD, фильтры, миграции Alembic, Docker Compose;
+- `v1.1.0` — CI из трёх джоб и логирование с настройкой через `LOG_LEVEL`.
+
+Подробности — в [CHANGELOG.md](CHANGELOG.md).
 
 ## Разработка без Docker
 
