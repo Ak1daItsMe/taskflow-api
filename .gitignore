@@ -1,0 +1,23 @@
+# Секреты: в Git лежит только пример .env.example
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Редакторы и ОС
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Локальные данные PostgreSQL
+pgdata/
+*.sqlite
+*.dump
