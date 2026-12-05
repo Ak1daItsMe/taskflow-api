@@ -1,5 +1,6 @@
 """Общие функции роутеров: поиск записи и безопасное сохранение изменений."""
 
+import logging
 import re
 
 from fastapi import HTTPException, status
@@ -8,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.database import Base
+
+logger = logging.getLogger(__name__)
 
 UNIQUE_CONFLICTS = {
     "uq_users_email": "User with this email already exists",
@@ -25,6 +28,7 @@ MISSING_REFERENCES = {
 def get_or_404[ModelT: Base](db: Session, model: type[ModelT], item_id: int, title: str) -> ModelT:
     item = db.get(model, item_id)
     if item is None:
+        logger.debug("%s id=%s not found", title, item_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{title} not found")
     return item
 
@@ -35,9 +39,9 @@ def save(db: Session) -> None:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=_conflict_detail(exc)
-        ) from exc
+        detail = _conflict_detail(exc)
+        log_conflict(detail, exc)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
 
 
 def delete(db: Session, item: models.Base, title: str) -> None:
@@ -46,10 +50,14 @@ def delete(db: Session, item: models.Base, title: str) -> None:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"{title} is referenced by other records and cannot be deleted",
-        ) from exc
+        detail = f"{title} is referenced by other records and cannot be deleted"
+        log_conflict(detail, exc)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+
+
+def log_conflict(detail: str, exc: IntegrityError) -> None:
+    logger.warning("Conflict while saving: %s", detail)
+    logger.debug("Integrity error from the database: %s", exc.orig)
 
 
 def _conflict_detail(exc: IntegrityError) -> str:

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -6,11 +8,13 @@ from starlette.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from app import crud, models, schemas
 from app.database import get_db
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
 @router.get("", response_model=list[schemas.CommentRead])
 def list_comments(task_id: int | None = None, db: Session = Depends(get_db)):
+    logger.debug("Listing comments with filters: task_id=%s", task_id)
     statement = select(models.Comment)
     if task_id is not None:
         statement = statement.where(models.Comment.task_id == task_id)
