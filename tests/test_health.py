@@ -1,5 +1,5 @@
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
 
 
 def test_health_reports_healthy_database(client):
@@ -12,7 +12,7 @@ def test_health_reports_unavailable_database(client, monkeypatch):
     def fail(self, *args, **kwargs):
         raise OperationalError("SELECT 1", {}, Exception("connection refused"))
 
-    monkeypatch.setattr(Session, "execute", fail)
+    monkeypatch.setattr(Connection, "execute", fail)
 
     response = client.get("/health")
     assert response.status_code == 503

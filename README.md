@@ -1,12 +1,15 @@
 # TaskFlow API
 
+[![CI](https://github.com/Ak1daItsMe/taskflow-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Ak1daItsMe/taskflow-api/actions/workflows/ci.yml)
+
 REST API для управления задачами команды: пользователи, проекты, метки, задачи и комментарии. Данные хранятся в PostgreSQL, структура базы создаётся миграциями Alembic, приложение и база запускаются одной командой в Docker Compose.
 
 ## Стек
 
 - Python 3.12, FastAPI, Pydantic 2;
 - PostgreSQL 16, SQLAlchemy 2 (синхронный), Alembic;
-- Docker и Docker Compose.
+- Docker и Docker Compose;
+- журналирование на стандартном модуле `logging`, CI на GitHub Actions.
 
 ## Быстрый запуск
 
@@ -43,6 +46,7 @@ cp .env.example .env
 | `POSTGRES_USER` | `taskflow` | пользователь PostgreSQL |
 | `POSTGRES_PASSWORD` | `taskflow` | пароль PostgreSQL |
 | `POSTGRES_DB` | `taskflow` | имя базы данных |
+| `LOG_LEVEL` | `INFO` | уровень журналирования: `DEBUG`, `INFO`, `WARNING`, `ERROR` или `CRITICAL` |
 
 Строка подключения `DATABASE_URL` для контейнера API собирается из этих трёх переменных, хост в ней — имя сервиса `db`. Настоящий `.env` добавлен в `.gitignore` и не попадает ни в Git, ни в образ.
 
@@ -200,6 +204,74 @@ docker compose exec api alembic upgrade head
 DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow alembic upgrade head
 ```
 
+## Логирование
+
+Журнал построен на стандартном модуле `logging`. Уровень задаётся переменной окружения `LOG_LEVEL` — в `.env`, в `docker-compose.yml` или прямо при запуске:
+
+```bash
+LOG_LEVEL=DEBUG docker compose up --build
+```
+
+Регистр значения не важен (`debug`, `Debug`). Неизвестное значение, например `LOG_LEVEL=verbose`, останавливает запуск с понятной ошибкой: молча переключиться на неправильный уровень приложение не может.
+
+| Уровень | Когда появляется в журнале |
+|---|---|
+| `DEBUG` | детали запроса (адрес клиента, параметры фильтров) и SQL-запросы SQLAlchemy |
+| `INFO` | запуск и остановка приложения, проверка базы при старте, каждая пара «запрос → ответ» с кодом и временем выполнения |
+| `WARNING` | ошибки клиента: ответы 4xx, причины отказа валидации, конфликты уникальности и внешних ключей |
+| `ERROR` | ответы 5xx, неперехваченные исключения, недоступная база при обращении к `/health` |
+| `CRITICAL` | база недоступна при старте: приложение не может работать и завершает работу с кодом 3 |
+
+Уровень по умолчанию — `INFO`. Все записи, включая сообщения Uvicorn, идут в `stdout` в едином формате, поэтому `docker compose logs api` читается одинаково. Собственный журнал запросов заменяет access-лог Uvicorn, и строки не дублируются. Строка подключения `DATABASE_URL` с паролем в журнал не попадает.
+
+Пример журнала при `LOG_LEVEL=DEBUG`:
+
+```text
+2026-12-05 04:41:08 | INFO     | uvicorn.error | Started server process [1]
+2026-12-05 04:41:08 | INFO     | app.main | Starting TaskFlow API
+2026-12-05 04:41:08 | DEBUG    | app.main | Log level: DEBUG
+2026-12-05 04:41:08 | INFO     | app.main | Database connection verified
+2026-12-05 04:41:08 | INFO     | uvicorn.error | Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-12-05 04:41:10 | DEBUG    | app.main | Request POST /v1/users from 172.18.0.1:39444
+2026-12-05 04:41:10 | INFO     | app.main | POST /v1/users -> 201 in 25.7 ms
+2026-12-05 04:41:11 | WARNING  | app.crud | Conflict while saving: User with this email already exists
+2026-12-05 04:41:11 | WARNING  | app.main | POST /v1/users -> 409 in 5.3 ms
+```
+
+Настройка находится в `app/logging_config.py`: уровень, формат и подключение сторонних логгеров к общему обработчику. Уровни используют `app/main.py` (жизненный цикл, журнал запросов, обработчики ошибок) и `app/crud.py` (конфликты базы).
+
+## CI
+
+Пайплайн GitHub Actions (`.github/workflows/ci.yml`) запускается при push в `main` и `develop` и для каждого Pull Request'а в эти ветки. Он состоит из трёх независимых джоб:
+
+| Джоба | Что проверяет | Команда |
+|---|---|---|
+| Проверка стиля | форматирование кода | `ruff format --check .` |
+| Анализатор кода | неиспользуемые импорты и переменные, порядок импортов, подозрительные конструкции, устаревший синтаксис | `ruff check .` |
+| Тесты | миграции (`upgrade` → `downgrade` → `upgrade`), тесты API на PostgreSQL 16, запуск всего стека через Docker Compose | `pytest -v`, `docker compose up --build` |
+
+Для тестов поднимается сервисный контейнер `postgres:16`. Стиль и анализ не требуют базы и выполняются параллельно с тестами. Если любая джоба падает, Pull Request нельзя считать готовым. Результаты — на вкладке Actions репозитория.
+
+## Ветки и Git Flow
+
+Работа ведётся по Git Flow:
+
+| Ветка | Назначение |
+|---|---|
+| `main` | стабильные версии с тегами |
+| `develop` | интеграция готовых задач |
+| `feature/<login>-<тема>` | одна задача: создаётся от `develop`, вливается в `develop` через Pull Request |
+| `release/<версия>` | подготовка релиза из `develop` для `main` с тегом версии |
+
+Напрямую в `main` и `develop` не пушат: изменения попадают туда только через Pull Request, а слияние возможно только при зелёном CI.
+
+Версии:
+
+- `v1.0.0` — TaskFlow API: пять таблиц, CRUD, фильтры, миграции Alembic, Docker Compose;
+- `v1.1.0` — CI из трёх джоб и логирование с настройкой через `LOG_LEVEL`.
+
+Подробности — в [CHANGELOG.md](CHANGELOG.md).
+
 ## Разработка без Docker
 
 ```bash
@@ -218,7 +290,7 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 pip install -r requirements-dev.txt
 
-pytest                      # тесты API: 117 проверок
+pytest                      # тесты API: 129 проверок
 ruff format --check .       # стиль кода
 ruff check .                # статический анализатор
 ```
@@ -229,16 +301,17 @@ ruff check .                # статический анализатор
 TEST_DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow_test pytest
 ```
 
-Тесты проверяют CRUD всех пяти ресурсов, коды 201, 204, 404, 409 и 422, фильтры задач и комментариев, правила каскадного удаления и доступность `/docs`.
+Тесты проверяют CRUD всех пяти ресурсов, коды 201, 204, 404, 409 и 422, фильтры задач и комментариев, правила каскадного удаления, доступность `/docs` и все пять уровней журнала.
 
 ## Структура проекта
 
 ```text
 .
 ├── app/
-│   ├── main.py            приложение FastAPI и эндпоинт /health
+│   ├── main.py            приложение FastAPI, /health, журнал запросов
 │   ├── config.py          настройки из переменных окружения
 │   ├── database.py        engine, Base и зависимость get_db
+│   ├── logging_config.py  уровень и формат журнала из LOG_LEVEL
 │   ├── models.py          пять ORM-моделей SQLAlchemy
 │   ├── schemas.py         Pydantic-схемы запросов и ответов
 │   ├── crud.py            общие функции роутеров: поиск записи, сохранение с обработкой 409
@@ -247,6 +320,7 @@ TEST_DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflo
 │   ├── env.py             берёт DATABASE_URL из окружения и передаёт Alembic метаданные моделей
 │   └── versions/          начальная миграция: пять таблиц, связи и ограничения
 ├── tests/                 pytest-тесты API
+├── .github/workflows/ci.yml  пайплайн: стиль, анализатор кода, тесты
 ├── alembic.ini
 ├── pyproject.toml         настройки pytest и ruff
 ├── Dockerfile

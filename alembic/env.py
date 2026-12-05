@@ -1,8 +1,8 @@
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from alembic import context
 from app import models  # noqa: F401  импорт регистрирует модели в Base.metadata
 from app.config import settings
 from app.database import Base
@@ -13,7 +13,9 @@ config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
-if config.config_file_name is not None:
+# Тесты запускают миграции в процессе приложения и отключают эту настройку,
+# чтобы она не переписывала журнал самого приложения.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 # Адрес базы берётся из переменной окружения DATABASE_URL, а не из alembic.ini.

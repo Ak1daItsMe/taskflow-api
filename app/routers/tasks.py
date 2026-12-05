@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -6,6 +8,7 @@ from starlette.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from app import crud, models, schemas
 from app.database import get_db
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -15,6 +18,7 @@ def list_tasks(
     status: schemas.TaskStatus | None = None,
     db: Session = Depends(get_db),
 ):
+    logger.debug("Listing tasks with filters: project_id=%s status=%s", project_id, status)
     statement = select(models.Task)
     if project_id is not None:
         statement = statement.where(models.Task.project_id == project_id)
