@@ -1,15 +1,15 @@
 import itertools
+import logging
 import os
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
-
-from alembic import command
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -26,6 +26,11 @@ os.environ["DATABASE_URL"] = test_database_url
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
+# Собственный обработчик приложения в тестах не нужен: записи собирает caplog.
+for _handler in list(logging.getLogger().handlers):
+    if _handler.name == "taskflow":
+        logging.getLogger().removeHandler(_handler)
+
 RESOURCES = ["users", "projects", "labels", "tasks", "comments"]
 IS_POSTGRES = engine.dialect.name == "postgresql"
 
@@ -40,6 +45,8 @@ def migrated_database():
             dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     alembic_config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    # Миграции выполняются в одном процессе с приложением, настраивать журнал повторно не нужно.
+    alembic_config.attributes["configure_logger"] = False
     command.upgrade(alembic_config, "head")
     yield
     command.downgrade(alembic_config, "base")
